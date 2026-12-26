@@ -1,0 +1,7 @@
+# Provider downloads and local state (state can contain secrets)
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfvars
+crash.log

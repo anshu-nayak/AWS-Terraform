@@ -5,16 +5,6 @@ terraform {
       version = "~> 5.0"
     }
   }
-
-  backend "s3" {
-    bucket = "aws-project-terraform-state"   # must exist already
-    key    = "terraform.tfstate"
-    region = "ap-south-1"
-  }
-}
-
-provider "aws" {
-  region = "ap-south-1"
 }
 
 # Website hosting bucket
@@ -29,11 +19,27 @@ resource "aws_s3_bucket_website_configuration" "website" {
   index_document {
     suffix = "index.html"
   }
+
+  error_document {
+    key = "error.html"
+  }
+}
+
+# New buckets block public policies by default, so allow one for the website
+resource "aws_s3_bucket_public_access_block" "website" {
+  bucket = aws_s3_bucket.website.id
+
+  block_public_acls       = true
+  ignore_public_acls      = true
+  block_public_policy     = false
+  restrict_public_buckets = false
 }
 
 # Allow public read access
 resource "aws_s3_bucket_policy" "public_access" {
-  bucket = aws_s3_bucket.website.id
+  bucket     = aws_s3_bucket.website.id
+  depends_on = [aws_s3_bucket_public_access_block.website]
+
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

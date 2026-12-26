@@ -10,11 +10,13 @@ This project sets up:
 
 ## 📂 Repository Structure
 - **AWS-Terraform/** → Infrastructure as Code (Terraform)
-- **AWS-S3-Web_app/** → Website source code + Jenkinsfile
+- **AWS-S3-Web_app/** → Jenkinsfile + website files in `site/`
+
+⚠️ Everything in `site/` is published on the public website. Never put keys, passwords or notes there.
 
 ---
 
-## ⚙️ Environment Setup on Amazon Linux 2023 (AL2)
+## ⚙️ Environment Setup on Amazon Linux 2023 (AL2023)
 
 ### 1️⃣ Install System Packages
 ```bash
@@ -35,6 +37,7 @@ aws --version
 aws configure
 # Provide AWS Access Key, Secret Key, Region (ap-south-1)
 ```
+This only covers your own login. Jenkins runs as a separate `jenkins` user and gets its own access in step 8.
 
 ### 4️⃣ Install Terraform
 ```bash
@@ -47,14 +50,15 @@ terraform -version
 
 ### 5️⃣ Install OpenJDK (for Jenkins)
 ```bash
-sudo dnf install java-17-amazon-corretto -y
+sudo dnf install fontconfig java-21-amazon-corretto -y
 java -version
 ```
+Current Jenkins LTS releases need Java 21 or 25. Java 17 no longer works.
 
 ### 6️⃣ Install Jenkins
 ```bash
-sudo wget -O /etc/yum.repos.d/jenkins.repo     https://pkg.jenkins.io/redhat-stable/jenkins.repo
-sudo rpm --import https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key
+sudo wget -O /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/rpm-stable/jenkins.repo
+sudo rpm --import https://pkg.jenkins.io/rpm-stable/jenkins.io-2026.key
 sudo dnf install jenkins -y
 sudo systemctl enable jenkins
 sudo systemctl start jenkins
@@ -69,9 +73,29 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 ```
 - Install suggested plugins, set up an admin user.
 
+### 8️⃣ Give Jenkins access to AWS
+Best option: attach an IAM role with access to the two S3 buckets to the EC2 instance. No keys are stored on the server.
+
+Otherwise, save keys for the `jenkins` user:
+```bash
+sudo -H -u jenkins aws configure
+```
+Check that it works:
+```bash
+sudo -H -u jenkins aws sts get-caller-identity
+```
+
 ---
 
 ## ⚙️ Infrastructure Setup (Terraform)
+
+### Create the state bucket (once)
+Terraform keeps its state in an S3 bucket that must exist before `terraform init`:
+```bash
+aws s3api create-bucket --bucket aws-project-terraform-state-file --region ap-south-1 --create-bucket-configuration LocationConstraint=ap-south-1
+aws s3api put-bucket-versioning --bucket aws-project-terraform-state-file --versioning-configuration Status=Enabled
+```
+Bucket names are shared by every AWS account. If you get `BucketAlreadyExists`, pick another name and change it here and in `AWS-Terraform/backend.tf`. For the website bucket, change `AWS-Terraform/main.tf` and `AWS-S3-Web_app/Jenkinsfile`.
 
 ### In `AWS-Terraform/`
 1. Clone the repo:
@@ -84,7 +108,7 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
    ```bash
    terraform init
    terraform plan -out=tfplan
-   terraform apply -auto-approve tfplan
+   terraform apply tfplan
    ```
 
 3. Note the website endpoint output.
@@ -103,7 +127,7 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 2. Jenkins will use the `Jenkinsfile` to:
    - Pull website repo & Terraform repo
    - Run `terraform apply`
-   - Sync website code to S3 bucket
+   - Make the S3 bucket an exact copy of `site/` (files you delete there are removed from the website too)
 
 ---
 
@@ -137,7 +161,7 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 4. Events: Select **Just the push event**  
 5. Save webhook  
 
-6. In Jenkins → Install plugin **GitHub Integration**  
+6. In Jenkins → make sure the **GitHub** plugin is installed (it is one of the suggested plugins)  
    - Then configure job to **Build Triggers → GitHub hook trigger for GITScm polling**  
 
 Now Jenkins will trigger automatically on every GitHub push 🚀  
@@ -147,7 +171,7 @@ Now Jenkins will trigger automatically on every GitHub push 🚀
 ## 🌍 Access the Website
 After pipeline runs, the site will be available at:
 ```
-http://aws-project-website-code-bucket.s3-website-ap-south-1.amazonaws.com
+http://aws-project-website-code-bucket.s3-website.ap-south-1.amazonaws.com
 ```
 
 ---
